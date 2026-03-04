@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="pt-br">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Clone de Plataforma</title>
+    <style>
+      body {
+        margin: 0;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        height: 100vh;
+        background: #222;
+        font-family: "Courier New", Courier, monospace;
+        overflow: hidden; /* Evita rolagem na página */
+      }
+
+      /* O Canvas se adapta ao tamanho da tela do celular sem distorcer */
+      canvas {
+        background: #5c94fc;
+        border: 4px solid #000;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        max-width: 100%;
+        max-height: 100vh;
+        object-fit: contain;
+      }
+
+      /* Controles Mobile Overlay */
+      #mobile-controls {
+        position: absolute;
+        bottom: 20px;
+        width: 100%;
+        max-width: 800px;
+        display: flex;
+        justify-content: space-between;
+        padding: 0 20px;
+        box-sizing: border-box;
+        pointer-events: none; /* Permite clicar no canvas através da div invisível */
+      }
+
+      .control-group {
+        display: flex;
+        gap: 15px;
+        pointer-events: auto; /* Reativa o toque apenas nos botões */
+      }
+
+      .btn {
+        width: 60px;
+        height: 60px;
+        background: rgba(255, 255, 255, 0.4);
+        border: 2px solid rgba(255, 255, 255, 0.8);
+        border-radius: 50%;
+        color: white;
+        font-size: 24px;
+        font-weight: bold;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        user-select: none;
+        touch-action: none; /* Melhora a resposta ao toque */
+      }
+
+      .btn:active {
+        background: rgba(255, 255, 255, 0.7);
+      }
+
+      /* Esconde os controles em telas grandes (computador) */
+      @media (min-width: 1024px) {
+        #mobile-controls {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="gameCanvas" width="800" height="400"></canvas>
+
+    <div id="mobile-controls">
+      <div class="control-group">
+        <div class="btn" id="btnLeft">◄</div>
+        <div class="btn" id="btnRight">►</div>
+      </div>
+      <div class="control-group">
+        <div class="btn" id="btnDown">▼</div>
+        <div class="btn" id="btnUp">▲</div>
+      </div>
+    </div>
+
+    <script>
+      // ==========================================
+      // 1. CONFIGURAÇÕES DO JOGO
+      // ==========================================
+      const CONFIG = {
+        tituloDoJogo: "Aventuras do leprechau chucro",
+        textoDaPlaca: "VOCÊ NÃO CHUCROU ESSA NOITE!",
+
+        // Substitua pelos caminhos dos seus arquivos (.jpg, .png)
+        imagemPersonagem: "./assets/IMG-20260304-WA0013.png",
+        imagemMoeda: "./assets/cerveja.png",
+        imagemInimigo: "./assets/pren.png", // Nova imagem do Inimigo!
+
+        musicaFundo: "./assets/musica.mp3",
+      };
+
+      // ==========================================
+      // 2. CONFIGURAÇÃO INICIAL E ASSETS
+      // ==========================================
+      const canvas = document.getElementById("gameCanvas");
+      const ctx = canvas.getContext("2d");
+
+      const playerImg = new Image();
+      playerImg.src = CONFIG.imagemPersonagem;
+      const moedaImg = new Image();
+      moedaImg.src = CONFIG.imagemMoeda;
+      const inimigoImg = new Image();
+      inimigoImg.src = CONFIG.imagemInimigo; // Carregando o inimigo
+
+      const bgMusic = new Audio(CONFIG.musicaFundo);
+      bgMusic.loop = true;
+      bgMusic.volume = 0.3;
+
+      let gameState = "MENU";
+      let score = 0;
+      let scrollOffset = 0;
+
+      const keys = { right: false, left: false, up: false, down: false };
+
+      // --- CONTROLES DE TECLADO ---
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "ArrowRight") keys.right = true;
+        if (e.code === "ArrowLeft") keys.left = true;
+        if (e.code === "ArrowDown") keys.down = true;
+        if (e.code === "Space" || e.code === "ArrowUp") {
+          keys.up = true;
+          checkGameState();
+        }
+      });
+
+      window.addEventListener("keyup", (e) => {
+        if (e.code === "ArrowRight") keys.right = false;
+        if (e.code === "ArrowLeft") keys.left = false;
+        if (e.code === "ArrowDown") keys.down = false;
+        if (e.code === "Space" || e.code === "ArrowUp") keys.up = false;
+      });
+
+      // --- CONTROLES TOUCH (MOBILE) ---
+      function checkGameState() {
+        if (
+          gameState === "MENU" ||
+          gameState === "GAME_OVER" ||
+          gameState === "VICTORY"
+        ) {
+          iniciarJogo();
+        }
+      }
+
+      function bindTouch(id, key) {
+        const btn = document.getElementById(id);
+
+        // Touch para celular
+        btn.addEventListener("touchstart", (e) => {
+          e.preventDefault();
+          keys[key] = true;
+          if (key === "up") checkGameState();
+        });
+        btn.addEventListener("touchend", (e) => {
+          e.preventDefault();
+          keys[key] = false;
+        });
+
+        // Mouse para testar os botões na tela do PC
+        btn.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          keys[key] = true;
+          if (key === "up") checkGameState();
+        });
+        btn.addEventListener("mouseup", (e) => {
+          e.preventDefault();
+          keys[key] = false;
+        });
+        btn.addEventListener("mouseleave", (e) => {
+          e.preventDefault();
+          keys[key] = false;
+        });
+      }
+
+      bindTouch("btnLeft", "left");
+      bindTouch("btnRight", "right");
+      bindTouch("btnUp", "up");
+      bindTouch("btnDown", "down");
+
+      // Tocar na tela inicial também inicia o jogo
+      canvas.addEventListener("touchstart", (e) => {
+        if (gameState !== "PLAYING") {
+          checkGameState();
+        }
+      });
+
+      function moverCenario(distancia) {
+        scrollOffset += distancia;
+        cenario.forEach((bloco) => (bloco.x -= distancia));
+        coletaveis.forEach((item) => (item.x -= distancia));
+        canos.forEach((cano) => (cano.x -= distancia));
+        inimigos.forEach((inimigo) => {
+          inimigo.x -= distancia;
+          inimigo.startX -= distancia;
+        });
+        if (linhaDeChegada) linhaDeChegada.x -= distancia;
+      }
+
+      // ==========================================
+      // 3. CLASSES DO JOGO
+      // ==========================================
+      class Player {
+        constructor() {
+          this.x = 100;
+          this.y = 100;
+          this.width = 64;
+          this.height = 64; // Tamanho maior aplicado!
+          this.speed = 5;
+          this.dy = 0;
+          this.jumpForce = 12;
+          this.gravity = 0.6;
+          this.grounded = false;
+          this.isWarping = false;
+          this.warpPipe = null;
+        }
+
+        update() {
+          if (this.isWarping) {
+            this.y += 2;
+            if (this.y > this.warpPipe.y + this.height) {
+              moverCenario(this.warpPipe.warpDistance);
+              this.y = -80;
+              this.dy = 0;
+              this.isWarping = false;
+            }
+            return;
+          }
+
+          if (keys.right) {
+            if (this.x < 400) this.x += this.speed;
+            else moverCenario(this.speed);
+          } else if (keys.left && this.x > 50) {
+            this.x -= this.speed;
+          }
+
+          if (keys.up && this.grounded) {
+            this.dy = -this.jumpForce;
+            this.grounded = false;
+          }
+
+          this.y += this.dy;
+          this.dy += this.gravity;
+          this.grounded = false;
+
+          for (let bloco of cenario) {
+            if (
+              bloco.hasCollision &&
+              this.x < bloco.x + bloco.width &&
+              this.x + this.width > bloco.x &&
+              this.y < bloco.y + bloco.height &&
+              this.y + this.height > bloco.y
+            ) {
+              if (this.dy > 0 && this.y + this.height - this.dy <= bloco.y) {
+                this.grounded = true;
+                this.dy = 0;
+                this.y = bloco.y - this.height;
+              } else if (
+                this.dy < 0 &&
+                this.y - this.dy >= bloco.y + bloco.height
+              ) {
+                this.dy = 0;
+                this.y = bloco.y + bloco.height;
+              }
+            }
+          }
+
+          for (let cano of canos) {
+            if (
+              this.x < cano.x + cano.width &&
+              this.x + this.width > cano.x &&
+              this.y < cano.y + cano.height &&
+              this.y + this.height > cano.y
+            ) {
+              if (this.dy > 0 && this.y + this.height - this.dy <= cano.y) {
+                this.grounded = true;
+                this.dy = 0;
+                this.y = cano.y - this.height;
+                if (
+                  keys.down &&
+                  cano.warpDistance > 0 &&
+                  this.x + this.width / 2 > cano.x &&
+                  this.x + this.width / 2 < cano.x + cano.width
+                ) {
+                  this.isWarping = true;
+                  this.warpPipe = cano;
+                }
+              } else if (this.x < cano.x) this.x = cano.x - this.width;
+              else if (this.x > cano.x) this.x = cano.x + cano.width;
+            }
+          }
+
+          if (this.y > canvas.height) finalizarJogo("GAME_OVER");
+        }
+
+        draw() {
+          if (playerImg.complete && playerImg.naturalWidth !== 0)
+            ctx.drawImage(playerImg, this.x, this.y, this.width, this.height);
+          else {
+            ctx.fillStyle = "red";
+            ctx.fillRect(this.x, this.y, this.width, this.height);
+          }
+        }
+      }
+
+      class Inimigo {
+        constructor(x, y, distancia) {
+          this.x = x;
+          this.y = y;
+          this.width = 32;
+          this.height = 32;
+          this.startX = x;
+          this.patrolDist = distancia;
+          this.speed = 2;
+          this.isDead = false;
+          this.deadTimer = 0;
+        }
+
+        update() {
+          if (this.isDead) {
+            this.deadTimer++;
+            return;
+          }
+          this.x += this.speed;
+          if (Math.abs(this.x - this.startX) > this.patrolDist)
+            this.speed *= -1;
+        }
+
+        draw() {
+          if (this.deadTimer > 30) return;
+
+          if (this.isDead) {
+            // Se estiver morto, desenha a imagem amassada (metade da altura)
+            if (inimigoImg.complete && inimigoImg.naturalWidth !== 0) {
+              ctx.drawImage(inimigoImg, this.x, this.y + 16, this.width, 16);
+            } else {
+              ctx.fillStyle = "#8B0000";
+              ctx.fillRect(this.x, this.y + 16, this.width, 16);
+            }
+          } else {
+            // Vivo
+            if (inimigoImg.complete && inimigoImg.naturalWidth !== 0) {
+              ctx.drawImage(
+                inimigoImg,
+                this.x,
+                this.y,
+                this.width,
+                this.height,
+              );
+            } else {
+              ctx.fillStyle = "#8B0000";
+              ctx.fillRect(this.x, this.y, this.width, this.height);
+              ctx.fillStyle = "white";
+              ctx.fillRect(this.x + 4, this.y + 8, 8, 8);
+              ctx.fillRect(this.x + 20, this.y + 8, 8, 8);
+              ctx.fillStyle = "black";
+              ctx.fillRect(
+                this.x + (this.speed > 0 ? 8 : 4),
+                this.y + 10,
+                4,
+                4,
+              );
+              ctx.fillRect(
+                this.x + (this.speed > 0 ? 24 : 20),
+                this.y + 10,
+                4,
+                4,
+              );
+            }
+          }
+        }
+      }
+
+      class Bloco {
+        constructor(x, y, w, h, c = "#884d2b") {
+          this.x = x;
+          this.y = y;
+          this.width = w;
+          this.height = h;
+          this.color = c;
+          this.hasCollision = true;
+        }
+        draw() {
+          ctx.fillStyle = this.color;
+          ctx.fillRect(this.x, this.y, this.width, this.height);
+          ctx.strokeRect(this.x, this.y, this.width, this.height);
+        }
+      }
+      class Cano {
+        constructor(x, y, w, h, d = 0) {
+          this.x = x;
+          this.y = y;
+          this.width = w;
+          this.height = h;
+          this.warpDistance = d;
+        }
+        draw() {
+          ctx.fillStyle = "#00aa00";
+          ctx.fillRect(
+            this.x + 4,
+            this.y + 20,
+            this.width - 8,
+            this.height - 20,
+          );
+          ctx.fillStyle = "#00cc00";
+          ctx.fillRect(this.x, this.y, this.width, 20);
+        }
+      }
+      class Chegada {
+        constructor(x, y) {
+          this.x = x;
+          this.y = y;
+          this.width = 80;
+          this.height = 80;
+        }
+        draw() {
+          ctx.fillStyle = "#ffaaaa";
+          ctx.fillRect(this.x, this.y, this.width, this.height);
+          ctx.fillStyle = "#000";
+          ctx.fillRect(this.x + 25, this.y + 30, 30, 50);
+          ctx.fillStyle = "#8B4513";
+          ctx.fillRect(this.x - 30, this.y - 70, 140, 40);
+          ctx.fillStyle = "#FFF";
+          ctx.font = "bold 16px Courier New";
+          ctx.textAlign = "center";
+          ctx.fillText(CONFIG.textoDaPlaca, this.x + 40, this.y - 45);
+        }
+      }
+      class Coletavel {
+        constructor(x, y) {
+          this.x = x;
+          this.y = y;
+          this.width = 45;
+          this.height = 45;
+          this.collected = false;
+        }
+        draw() {
+          if (this.collected) return;
+          if (moedaImg.complete && moedaImg.naturalWidth !== 0)
+            ctx.drawImage(moedaImg, this.x, this.y, this.width, this.height);
+          else {
+            ctx.fillStyle = "#fce803";
+            ctx.beginPath();
+            ctx.arc(this.x + 10, this.y + 10, 10, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      // ==========================================
+      // 4. INICIALIZAÇÃO E LOOP DO JOGO
+      // ==========================================
+      let player,
+        cenario = [],
+        coletaveis = [],
+        canos = [],
+        inimigos = [],
+        linhaDeChegada;
+
+      function iniciarJogo() {
+        player = new Player();
+        score = 0;
+        scrollOffset = 0;
+
+        cenario = [
+          new Bloco(-50, 350, 1200, 50),
+          new Bloco(500, 250, 100, 20),
+          new Bloco(1300, 350, 1500, 50),
+        ];
+        canos = [
+          new Cano(900, 270, 60, 80, 800),
+          new Cano(1900, 290, 60, 60, 0),
+        ];
+        coletaveis = [
+          new Coletavel(540, 210),
+          new Coletavel(1750, 200),
+          new Coletavel(1800, 200),
+        ];
+        linhaDeChegada = new Chegada(2300, 270);
+
+        inimigos = [new Inimigo(700, 318, 100), new Inimigo(1600, 318, 150)];
+
+        gameState = "PLAYING";
+        bgMusic
+          .play()
+          .catch((e) => console.log("Áudio pendente de interação."));
+      }
+
+      function finalizarJogo(estado) {
+        gameState = estado;
+        bgMusic.pause();
+        bgMusic.currentTime = 0;
+      }
+
+      function checkInteractions() {
+        coletaveis.forEach((item) => {
+          if (
+            !item.collected &&
+            player.x < item.x + item.width &&
+            player.x + player.width > item.x &&
+            player.y < item.y + item.height &&
+            player.y + player.height > item.y
+          ) {
+            item.collected = true;
+            score += 10;
+          }
+        });
+
+        inimigos.forEach((inimigo) => {
+          if (
+            !inimigo.isDead &&
+            player.x < inimigo.x + inimigo.width &&
+            player.x + player.width > inimigo.x &&
+            player.y < inimigo.y + inimigo.height &&
+            player.y + player.height > inimigo.y
+          ) {
+            // Usando player.height/2 para facilitar esmagar mesmo estando grande (64px)
+            if (
+              player.dy > 0 &&
+              player.y + player.height - player.dy <= inimigo.y + 15
+            ) {
+              inimigo.isDead = true;
+              player.dy = -8;
+              score += 50;
+            } else {
+              finalizarJogo("GAME_OVER");
+            }
+          }
+        });
+
+        if (
+          linhaDeChegada &&
+          player.x < linhaDeChegada.x + linhaDeChegada.width &&
+          player.x + player.width > linhaDeChegada.x &&
+          player.y < linhaDeChegada.y + linhaDeChegada.height &&
+          player.y + player.height > linhaDeChegada.y
+        ) {
+          finalizarJogo("VICTORY");
+        }
+      }
+
+      function drawTela(fundo, titulo, sub) {
+        ctx.fillStyle = fundo;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "white";
+        ctx.textAlign = "center";
+        ctx.font = "bold 32px Courier New";
+        ctx.fillText(titulo, canvas.width / 2, canvas.height / 2 - 20);
+        ctx.font = "16px Courier New";
+        ctx.fillText(sub, canvas.width / 2, canvas.height / 2 + 30);
+      }
+
+      function gameLoop() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        if (gameState === "MENU") {
+          drawTela(
+            "rgba(0, 0, 0, 0.8)",
+            CONFIG.tituloDoJogo,
+            "TOQUE EM '▲' OU ESPAÇO",
+          );
+        } else if (gameState === "PLAYING") {
+          player.update();
+          inimigos.forEach((inimigo) => inimigo.update());
+          checkInteractions();
+
+          cenario.forEach((bloco) => bloco.draw());
+          coletaveis.forEach((item) => item.draw());
+          inimigos.forEach((inimigo) => inimigo.draw());
+          if (linhaDeChegada) linhaDeChegada.draw();
+          player.draw();
+          canos.forEach((cano) => cano.draw());
+
+          ctx.fillStyle = "white";
+          ctx.font = "bold 20px Courier New";
+          ctx.textAlign = "left";
+          ctx.fillText("Pontos: " + score, 20, 30);
+        } else if (gameState === "GAME_OVER") {
+          drawTela(
+            "rgba(150, 0, 0, 0.8)",
+            "VOCÊ CHUCROU",
+            "TOQUE EM '▲' PARA TENTAR NOVAMENTE",
+          );
+        } else if (gameState === "VICTORY") {
+          drawTela(
+            "rgba(0, 150, 0, 0.8)",
+            "FASE CONCLUÍDA!",
+            `Pontos: ${score} - TOQUE '▲' PARA RECOMEÇAR`,
+          );
+        }
+        requestAnimationFrame(gameLoop);
+      }
+
+      gameLoop();
+    </script>
+  </body>
+</html>
